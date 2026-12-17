@@ -3,15 +3,17 @@
 // and prove the command really ran in the shared shell and its output came back.
 // Skipped when no server answers on the port, so CI without one stays green.
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, existsSync } from 'node:fs'
 import net from 'node:net'
+import os from 'node:os'
 import { SshSessions } from './ssh.js'
 import { ConfirmGate } from './gate.js'
 
 const host = '127.0.0.1'
 const port = Number(process.env.TEST_SSH_PORT || 2222)
-const username = process.env.USERNAME
-const privateKey = readFileSync(process.env.USERPROFILE + '/.ssh/id_ed25519', 'utf8')
+const username = process.env.USERNAME || process.env.USER
+const home = process.env.USERPROFILE || os.homedir()
+const keyPath = process.env.DSH_SSH_TEST_KEY || home + '/.ssh/id_ed25519'
 
 const reachable = await new Promise((resolve) => {
   const socket = net.connect(port, host)
@@ -20,10 +22,11 @@ const reachable = await new Promise((resolve) => {
   socket.once('timeout', () => { socket.destroy(); resolve(false) })
   socket.once('error', () => resolve(false))
 })
-if (!reachable) {
-  console.log('skip e2e: no SSH server on ' + host + ':' + port)
+if (!reachable || !existsSync(keyPath)) {
+  console.log('skip e2e: ' + (!reachable ? 'no SSH server on ' + host + ':' + port : 'no key at ' + keyPath))
   process.exit(0)
 }
+const privateKey = readFileSync(keyPath, 'utf8')
 
 const sessions = new SshSessions()
 const gate = new ConfirmGate()
