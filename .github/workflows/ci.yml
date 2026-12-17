@@ -15,7 +15,11 @@ jobs:
           node-version: 22
       - name: Syntax check
         run: |
-          for f in index.js ssh.js gate.js credentials.js client.js; do node --check "$f"; done
+          for f in index.js ssh.js gate.js credentials.js client.js client.src.js; do node --check "$f"; done
+      - name: Generated bundle is in sync with its source
+        run: |
+          node build-client.cjs
+          git diff --exit-code -- client.js
       - name: Install
         run: npm install --no-save --ignore-scripts ssh2@^1.17.0
       - name: Credential sync tests

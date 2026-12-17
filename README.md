@@ -40,10 +40,13 @@ install_bundle  C:\path\to\dsh-ssh
 
 ```bash
 pnpm install
+node build-client.cjs       # 从 client.src.js + vendor/ 生成 client.js
 node credentials.test.js   # 凭据同步
 node gate.test.js          # 确认门
 node e2e.test.mjs          # 端到端，需要 127.0.0.1:2222 有 SSH 服务器，否则跳过
 ```
+
+**不要直接改 `client.js`**，它是由 `client.src.js` 生成的。xterm.js 的 UMD 源码和样式内联在 bundle 里：DSH 的 `/plugins/<pkg>/assets/` 路由只服务图片和字体，不服务 `.js`/`.css`，所以第三方库必须进 bundle 本身。
 
 ## 许可
 

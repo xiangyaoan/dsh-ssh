@@ -6,6 +6,17 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-17
+
+### Fixed
+- The terminal still rendered blank after a restart. The real cause: DSH's
+  `/plugins/<pkg>/assets/*` route serves media types only (svg, png, fonts),
+  never `.js` or `.css`, so the xterm UMD files could not be fetched that way
+  at all. xterm.js and its stylesheet are now embedded in the client bundle
+  itself and evaluated in a private CommonJS scope, so no asset request is
+  made. `client.js` is generated from `client.src.js` by `build-client.cjs`;
+  CI rebuilds and fails if the two drift.
+
 ## [1.0.1] - 2026-12-17
 
 ### Fixed
