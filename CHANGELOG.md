@@ -6,6 +6,16 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.4] - 2026-12-17
+
+### Fixed
+- The primary button (新增连接 / 保存) was white-on-white on the dark theme.
+  `--dsw-alias-brand-primary` is a TEXT colour in DSH (near-black in light,
+  near-white in dark), not a fill, and the `#fff` foreground was literal.
+  All colours are now DSH design tokens with no literal fallback: the accent
+  fill is `state-business-primary` with `label-on-color` on top, the AI tag
+  uses `state-business-tertiary`, and hover/border tokens are the theme-aware ones.
+
 ## [1.0.3] - 2026-12-17
 
 ### Fixed
