@@ -298,7 +298,22 @@ async function runOperation(body) {
   if (action === 'read') {
     return { ok: true, ...sessions.read(body.sessionId, body.since) }
   }
-  if (action === 'sessions') return { ok: true, sessions: sessions.list() }
+  if (action === 'sessions') {
+    // The Host is the source of truth for open sessions; the page only renders
+    // this list. Name each session after its saved connection so a remounted
+    // page (the user left the panel and came back) shows real titles instead
+    // of "undefined", and never has to reconnect to find its sessions again.
+    const live = sessions.list().filter((session) => !session.closed)
+    const byId = new Map((await readConnections()).map((entry) => [entry.id, entry]))
+    return {
+      ok: true,
+      sessions: live.map((session) => {
+        const entry = byId.get(session.connectionId)
+        const fallback = session.connectionId.startsWith('ssh:') ? session.connectionId.slice(4) : session.connectionId
+        return { ...session, name: entry ? entry.name : fallback }
+      }),
+    }
+  }
   if (action === 'gateList') return { ok: true, pending: gate.listPending() }
   if (action === 'gateDecide') {
     const result = gate.decide(body.id, body.approved === true)

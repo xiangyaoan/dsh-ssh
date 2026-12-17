@@ -367,10 +367,17 @@ window.__ModuleLoader__.load({
       const [draft, setDraft] = useState(null)
       const [busy, setBusy] = useState(false)
       const [testResult, setTestResult] = useState(null)
-      const [sessions, setSessions] = useState([]) // [{ id, connectionId, name }]
+      // Sessions live on the Host; this list is only what it last reported.
+      const [sessions, setSessions] = useState([]) // [{ id, connectionId, name, ready, closed }]
       const [active, setActive] = useState('')
       const [pending, setPending] = useState([])
       const [error, setError] = useState('')
+      // True while the connection form is open, so the auto-jump below never
+      // pulls the user out of a form they are filling in.
+      const formOpenRef = useRef(false)
+      // True once the user deliberately goes back to the connection list while
+      // sessions are still open; the auto-jump stays off until they leave.
+      const stayOnListRef = useRef(false)
       const savedRef = useRef(saved)
       savedRef.current = saved
       window.__dshSshCatalog = sharedCatalog(saved.connections)
@@ -389,9 +396,11 @@ window.__ModuleLoader__.load({
         void callHost({ action: 'catalog', catalog: sharedCatalog(savedRef.current.connections) }).catch(() => {})
       }, [saved])
 
-      // Poll open sessions and pending agent commands while a terminal is up.
+      // Poll open sessions and pending agent commands from the moment the panel
+      // mounts, whatever view it is in. The Host is the source of truth, so a
+      // page that was unmounted and remounted (the user left and came back)
+      // finds its sessions again instead of asking for a new connection.
       useEffect(() => {
-        if (view !== 'terminal') return undefined
         let alive = true
         let timer = null
         const tick = async () => {
@@ -402,16 +411,35 @@ window.__ModuleLoader__.load({
               callHost({ action: 'gateList', catalog }),
             ])
             if (!alive) return
-            setSessions(s.sessions || [])
+            const live = s.sessions || []
+            setSessions(live)
             setPending(g.pending || [])
           } catch { /* the Host may be reconfiguring */ }
           finally { if (alive) timer = setTimeout(tick, 600) }
         }
         tick()
         return () => { alive = false; if (timer) clearTimeout(timer) }
-      }, [view])
+      }, [])
+
+      // The first report that shows a live session lands straight in the
+      // terminal view; a later report that drops the active one moves to the
+      // next live session, or back to the list when none remain.
+      useEffect(() => {
+        if (sessions.length === 0) {
+          if (view === 'terminal') { setActive(''); setView('list') }
+          return
+        }
+        if (view === 'list' && !formOpenRef.current && !stayOnListRef.current) setView('terminal')
+        if (!sessions.some((s) => s.id === active)) setActive(sessions[0].id)
+      }, [sessions])
+
+      /** Close the form and return to the list; the auto-jump may resume. */
+      const leaveForm = () => { formOpenRef.current = false; setView('list') }
+      /** Back to the list on purpose; stay there while sessions are open. */
+      const goList = () => { stayOnListRef.current = true; setActive(''); setView('list') }
 
       const openForm = (profile) => {
+        formOpenRef.current = true
         setDraft(profile ? { ...profile } : normalizeProfile({ share: true }))
         setTestResult(null)
         setError('')
@@ -458,7 +486,7 @@ window.__ModuleLoader__.load({
           const others = current.connections.filter((p) => p.id !== profile.id)
           return { connections: [...others, profile], lastId: profile.id }
         })
-        setView('list')
+        leaveForm()
       }
 
       const onDelete = (profile) => {
@@ -472,7 +500,9 @@ window.__ModuleLoader__.load({
         setBusy(true); setError('')
         try {
           const r = await callHost({ action: 'connect', connection: built.connection, catalog: sharedCatalog(savedRef.current.connections) })
-          setSessions((current) => [...current.filter((s) => s.id !== r.session.id), { id: r.session.id, connectionId: profile.id, name: profile.name || `${profile.username}@${profile.host}` }])
+          // The poll fills the list; here only pick this session and make sure
+          // a deliberate "back to list" does not keep us out of the terminal.
+          stayOnListRef.current = false
           setActive(r.session.id)
           setView('terminal')
         } catch (error) {
@@ -482,8 +512,9 @@ window.__ModuleLoader__.load({
 
       const onCloseSession = async (sessionId) => {
         await callHost({ action: 'close', sessionId, catalog: sharedCatalog(savedRef.current.connections) }).catch(() => {})
+        // The next poll reports the shorter list; drop it locally at once so
+        // the tab disappears without waiting.
         setSessions((current) => current.filter((s) => s.id !== sessionId))
-        setActive((current) => (current === sessionId ? '' : current))
       }
 
       const onDecide = async (id, approved) => {
@@ -493,17 +524,24 @@ window.__ModuleLoader__.load({
 
       const activeSession = sessions.find((s) => s.id === active)
 
+      /** A tab reads its connection name; sessions sharing one are numbered. */
+      const tabLabel = (s) => {
+        const name = typeof s.name === 'string' && s.name !== '' ? s.name : s.connectionId
+        const twins = sessions.filter((x) => x.name === s.name)
+        return twins.length > 1 ? `${name} #${sessions.indexOf(s) + 1}` : name
+      }
+
       if (view === 'terminal' && activeSession) {
         return h('div', { className: 'ssh-root' },
           h('style', null, STYLES),
           h('div', { className: 'ssh-head' },
             h('h2', null, `${T.panel}`),
             h('div', { className: 'ssh-spacer' }),
-            h('button', { type: 'button', className: 'ssh-btn', onClick: () => setView('list') }, T.back)),
+            h('button', { type: 'button', className: 'ssh-btn', onClick: goList }, T.back)),
           h('div', { className: 'ssh-tabs' },
             sessions.map((s) =>
               h('button', { key: s.id, type: 'button', className: 'ssh-tab' + (s.id === active ? ' ssh-tab-active' : ''), onClick: () => setActive(s.id) },
-                h('span', { className: 'ssh-tab-name' }, `${s.name} #${sessions.indexOf(s) + 1}`),
+                h('span', { className: 'ssh-tab-name' }, tabLabel(s)),
                 h('span', { className: 'ssh-tab-close', title: T.close, onClick: (e) => { e.stopPropagation(); onCloseSession(s.id) } }, '×'))),
             sessions.length > 1
               ? h('button', { type: 'button', className: 'ssh-btn ssh-btn-sm', onClick: () => { for (const s of sessions) onCloseSession(s.id) } }, T.closeAll)
@@ -520,7 +558,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'ssh-head' },
             h('h2', null, draft.id && saved.connections.some((p) => p.id === draft.id) ? T.edit : T.newConnection),
             h('div', { className: 'ssh-spacer' }),
-            h('button', { type: 'button', className: 'ssh-btn', onClick: () => setView('list') }, T.cancel)),
+            h('button', { type: 'button', className: 'ssh-btn', onClick: leaveForm }, T.cancel)),
           h('div', { className: 'ssh-form' },
             field(T.name, h('input', { className: 'ssh-input', value: draft.name, onChange: (e) => changeDraft('name', e.target.value) })),
             h('div', { className: 'ssh-grid' },

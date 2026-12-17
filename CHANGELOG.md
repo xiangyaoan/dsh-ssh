@@ -6,6 +6,19 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.6] - 2026-12-17
+
+### Fixed
+- Sessions were held only in page state, so leaving the panel and coming back
+  lost them: the page asked for a new connection and every reconnection made
+  another tab. The Host is now the source of truth. The page polls open
+  sessions from mount, lands in the terminal when it finds one, and follows
+  the active session when it closes.
+- Tab titles read `undefined #1` because the name never came back from the
+  Host. The Host now names each session after its saved connection; the `#n`
+  suffix appears only when several sessions share one connection.
+- Going back to the connection list on purpose now stays there while sessions
+  are open, and filling in the form is never interrupted by the auto-jump.
 ## [1.0.5] - 2026-12-17
 
 ### Changed
