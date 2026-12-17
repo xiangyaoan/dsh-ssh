@@ -1,0 +1,45 @@
+{
+  "name": "@xiangyaoan/dsh-ssh",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Left-sidebar SSH client for DeepSeek Harness: save named hosts, open interactive terminals the user and the agent share, and let the agent run commands with a confirmation gate. Registers ssh_connections, ssh_sessions, ssh_run and ssh_input tools.",
+  "type": "module",
+  "engines": {
+    "dsh": "^0.3.0-rc.3"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./assets/*": "./vendor/*",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "ssh.js",
+    "credentials.js",
+    "client.js",
+    "xterm.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "vendor",
+    "icon.svg",
+    "README.md"
+  ],
+  "dependencies": {
+    "ssh2": "^1.17.0",
+    "xterm": "^5.3.0",
+    "xterm-addon-fit": "^0.8.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true
+    }
+  }
+}

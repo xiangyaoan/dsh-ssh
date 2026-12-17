@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "SSH terminal",
+    "description": "Save SSH hosts in the left sidebar and open interactive terminals. You and the agent share one session: the agent sees what you type, runs commands only after you confirm in the panel, and every step is shown live in the terminal."
+  }
+}

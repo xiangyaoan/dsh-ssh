@@ -1,0 +1,24 @@
+# Changelog
+
+All notable changes to this project are documented in this file. The format is
+based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
+project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [1.0.0] - 2026-12-17
+
+### Added
+- Left-sidebar SSH terminal: save named hosts with password or private-key
+  authentication, open several terminals per host, and type into them through
+  xterm.js.
+- One PTY per session shared by the user and the agent, so the working
+  directory, environment and any unlocked `sudo` carry over between them.
+- Agent tools `ssh_connections`, `ssh_sessions`, `ssh_run` and `ssh_input`.
+  Every command and every raw input waits at a confirmation card in the panel
+  until the user allows it; a rejection or 120 s of silence runs nothing.
+- Per-connection **允许 AI 工具使用此连接** switch; the tools refuse an
+  unticked connection.
+- Passwords and key passphrases are stored as DSH credential records
+  (`dsh-ssh/<connection-id>`), never in `connections.json` or localStorage.
+- `engines.dsh` requirement, MIT `LICENSE`, CI workflow, `TODO.md`.
