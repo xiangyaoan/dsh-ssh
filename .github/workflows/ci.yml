@@ -15,7 +15,7 @@ jobs:
           node-version: 22
       - name: Syntax check
         run: |
-          for f in index.js ssh.js credentials.js client.js xterm.js; do node --check "$f"; done
+          for f in index.js ssh.js gate.js credentials.js client.js; do node --check "$f"; done
       - name: Install
         run: npm install --no-save --ignore-scripts ssh2@^1.17.0
       - name: Credential sync tests
