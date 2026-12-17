@@ -94,15 +94,16 @@ window.__ModuleLoader__.load({
 .ssh-row-sub{color:var(--dsw-alias-label-secondary);font-size:12px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .ssh-tag{display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:999px;font-size:11px;line-height:16px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary)}
 .ssh-tag.ssh-tag-ai{background:var(--dsw-alias-state-business-tertiary);color:var(--dsw-alias-state-business-primary)}
-.ssh-btn{display:inline-flex;align-items:center;justify-content:center;height:30px;padding:0 12px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:12.5px;cursor:pointer;white-space:nowrap}
-.ssh-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover-accent);border-color:var(--dsw-alias-border-selected)}
+.ssh-btn{display:inline-flex;align-items:center;justify-content:center;height:32px;padding:0 14px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:8px;background:transparent;color:inherit;font:inherit;font-size:13px;line-height:20px;cursor:pointer;white-space:nowrap}
+.ssh-btn:hover:not(:disabled){background:var(--dsw-alias-bg-layer-1)}
 .ssh-btn:disabled{opacity:.5;cursor:default}
-/* The accent fill is state-business-primary (deepseek blue); label-on-color is
- the theme-aware foreground. brand-primary is a TEXT colour in DSH, not a fill. */
-.ssh-btn.ssh-btn-primary{background:var(--dsw-alias-state-business-primary);border-color:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-label-on-color)}
-.ssh-btn.ssh-btn-primary:hover:not(:disabled){background:var(--dsw-alias-state-business-primary);border-color:var(--dsw-alias-state-business-primary);filter:brightness(1.08)}
+/* Same pairing as db-browser and redis-browser: brand-primary is the theme's
+ strong colour and bg-base its inverse, so this is a solid high-contrast fill
+ that follows the theme (dark-on-light in light, light-on-dark in dark). */
+.ssh-btn.ssh-btn-primary{border-color:transparent;background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-bg-base)}
+.ssh-btn.ssh-btn-primary:hover:not(:disabled){background:var(--dsw-alias-brand-primary);filter:brightness(1.06)}
 .ssh-btn.ssh-btn-danger{color:var(--dsw-alias-state-error-primary)}
-.ssh-btn.ssh-btn-danger:hover:not(:disabled){border-color:var(--dsw-alias-state-error-primary)}
+.ssh-btn.ssh-btn-danger:hover:not(:disabled){background:var(--dsw-alias-bg-layer-1)}
 .ssh-form{display:flex;flex:1 1 auto;flex-direction:column;gap:12px;padding:16px;overflow:auto}
 .ssh-field{display:flex;flex-direction:column;gap:4px}
 .ssh-field label{font-size:12px;color:var(--dsw-alias-label-secondary)}

@@ -6,6 +6,14 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.5] - 2026-12-17
+
+### Changed
+- Primary button matches the other plugins again: the same `brand-primary`
+  fill with `bg-base` foreground that db-browser and redis-browser use, a
+  solid high-contrast fill that follows the theme instead of an accent blue.
+  Plain buttons are transparent with a layer-1 hover, as there.
+
 ## [1.0.4] - 2026-12-17
 
 ### Fixed

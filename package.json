@@ -1,6 +1,6 @@
 {
   "name": "@xiangyaoan/dsh-ssh",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "private": true,
   "license": "MIT",
   "description": "Left-sidebar SSH client for DeepSeek Harness: save named hosts, open interactive terminals the user and the agent share, and let the agent run commands with a confirmation gate. Registers ssh_connections, ssh_sessions, ssh_run and ssh_input tools.",
