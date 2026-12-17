@@ -32,7 +32,7 @@ window.__ModuleLoader__.load({
       share: '允许 AI 工具使用此连接',
       shareNote: '勾选后，本机会另存一份该连接（不含密码和口令）给 agent 的 SSH 工具。AI 执行命令前必须在面板里经你确认。',
       save: '保存', cancel: '取消', test: '测试连接', testing: '测试中…',
-      reconnect: '重新连接', close: '关闭会话', addSession: '新开终端',
+      reconnect: '重新连接', close: '关闭会话', closeAll: '关闭全部', addSession: '新开终端',
       connected: '已连接', connecting: '连接中…', closed: '已关闭',
       empty: '还没有连接', emptyHint: '新增一个 SSH 主机开始使用。',
       noSessions: '还没有打开的终端', noSessionsHint: '点击「连接」在该主机上打开一个交互式终端。',
@@ -58,7 +58,7 @@ window.__ModuleLoader__.load({
       share: 'Let AI tools use this connection',
       shareNote: 'Saving also keeps a copy of this connection (without its password or passphrase) for the agent\'s SSH tools. Every agent command must be confirmed in this panel before it runs.',
       save: 'Save', cancel: 'Cancel', test: 'Test connection', testing: 'Testing…',
-      reconnect: 'Reconnect', close: 'Close session', addSession: 'New terminal',
+      reconnect: 'Reconnect', close: 'Close session', closeAll: 'Close all', addSession: 'New terminal',
       connected: 'Connected', connecting: 'Connecting…', closed: 'Closed',
       empty: 'No connections yet', emptyHint: 'Add an SSH host to get started.',
       noSessions: 'No terminal open', noSessionsHint: 'Click Connect to open an interactive terminal on that host.',
@@ -110,8 +110,12 @@ window.__ModuleLoader__.load({
 .ssh-term{display:flex;flex:1 1 auto;min-height:0;padding:4px 0 0 6px}
 .ssh-term .xterm{height:100%}
 .ssh-tabs{display:flex;flex:0 0 auto;gap:2px;padding:4px 8px 0;background:var(--dsw-alias-bg-layer-2,#eaedf1)}
-.ssh-tab{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border:0;border-radius:6px 6px 0 0;background:transparent;color:var(--dsw-alias-label-secondary,#57606a);font:inherit;font-size:12px;cursor:pointer}
+.ssh-tab{display:inline-flex;align-items:center;gap:6px;height:26px;max-width:180px;padding:0 8px 0 10px;border:0;border-radius:6px 6px 0 0;background:transparent;color:var(--dsw-alias-label-secondary,#57606a);font:inherit;font-size:12px;cursor:pointer}
 .ssh-tab.ssh-tab-active{background:#1e1e1e;color:#e6edf3}
+.ssh-tab-name{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.ssh-tab-close{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:4px;opacity:.7}
+.ssh-tab-close:hover{opacity:1;background:rgba(127,127,127,.25)}
+.ssh-btn-sm{height:24px;margin-left:auto;padding:0 8px;font-size:11px;align-self:center}
 .ssh-gate{position:absolute;left:12px;right:12px;bottom:12px;z-index:5;display:flex;flex-direction:column;gap:8px;padding:12px 14px;border:0.5px solid var(--dsw-alias-border-l2,#afb8c1);border-radius:10px;background:var(--dsw-alias-bg-layer-1,#fff);box-shadow:0 8px 24px rgba(0,0,0,.18)}
 .ssh-gate-title{font-size:13px;font-weight:600}
 .ssh-gate-cmd{margin:0;padding:8px 10px;border-radius:6px;background:var(--dsw-alias-bg-layer-2,#eaedf1);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;white-space:pre-wrap;word-break:break-all;max-height:160px;overflow:auto}
@@ -467,8 +471,11 @@ window.__ModuleLoader__.load({
           h('div', { className: 'ssh-tabs' },
             sessions.map((s) =>
               h('button', { key: s.id, type: 'button', className: 'ssh-tab' + (s.id === active ? ' ssh-tab-active' : ''), onClick: () => setActive(s.id) },
-                h('span', null, s.name),
-                h('span', { title: T.close, onClick: (e) => { e.stopPropagation(); onCloseSession(s.id) }, style: { opacity: .7 } }, '×')))),
+                h('span', { className: 'ssh-tab-name' }, `${s.name} #${sessions.indexOf(s) + 1}`),
+                h('span', { className: 'ssh-tab-close', title: T.close, onClick: (e) => { e.stopPropagation(); onCloseSession(s.id) } }, '×'))),
+            sessions.length > 1
+              ? h('button', { type: 'button', className: 'ssh-btn ssh-btn-sm', onClick: () => { for (const s of sessions) onCloseSession(s.id) } }, T.closeAll)
+              : null),
           h('div', { className: 'ssh-term-wrap' },
             h(Terminal, { key: activeSession.id, sessionId: activeSession.id, connectionId: activeSession.connectionId, onError: setError }),
             h(GateCard, { pending, onDecide })),

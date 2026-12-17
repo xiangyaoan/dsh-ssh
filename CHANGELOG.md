@@ -6,6 +6,16 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-17
+
+### Fixed
+- The terminal was blank on a Desktop that started before the package exported
+  `./assets/*`: the client-modules table reads a manifest once at startup, so
+  the xterm assets 404'd until DSH restarted. Restart DSH after installing.
+- Session tabs showed only a `×` when several shared one long connection name;
+  they now read `<name> #<n>` with a tooltip, and a **关闭全部** button closes
+  every session at once.
+
 ## [1.0.0] - 2026-12-17
 
 ### Added
