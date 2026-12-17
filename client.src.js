@@ -249,8 +249,15 @@ window.__ModuleLoader__.load({
           style.textContent = __XTERM_CSS__
           document.head.append(style)
         }
-        const Terminal = evalUmd(__XTERM_JS__, 'xterm')
-        const FitAddon = evalUmd(__XTERM_ADDON_FIT_JS__, 'xterm-addon-fit')
+        // Both UMD bundles take the CommonJS branch and return an exports
+        // object whose constructor sits behind a named property; the object
+        // itself is not constructible.
+        const xtermExports = evalUmd(__XTERM_JS__, 'xterm')
+        const fitExports = evalUmd(__XTERM_ADDON_FIT_JS__, 'xterm-addon-fit')
+        const Terminal = xtermExports.Terminal ?? xtermExports.default?.Terminal
+        const FitAddon = fitExports.FitAddon ?? fitExports.default?.FitAddon
+        if (typeof Terminal !== 'function') throw new Error('xterm did not export a Terminal constructor')
+        if (typeof FitAddon !== 'function') throw new Error('xterm-addon-fit did not export a FitAddon constructor')
         return { Terminal, FitAddon }
       })()
       return xtermPromise
