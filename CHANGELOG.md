@@ -6,6 +6,22 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-18
+
+### Changed
+- **The SSH terminal is now a right-sidebar tab, like DSH's own terminal,**
+  not a left-sidebar panel. "More" in the right sidebar lists SSH terminal;
+  each tab is one SSH session and the type is `multiple`, so several can be
+  open at once; a tab opened without a host first shows the connection picker.
+  The client bundle now injects `@deepseek-ai/dsh-client-ui-sidebar-right`.
+- A tab is titled after its host and keeps its terminal mounted while hidden.
+  Closing the tab closes its session through `registerCloseHandler`, so a
+  hidden tab cannot leak a session.
+- Connection profiles are managed from the picker (add, edit, delete, test);
+  the picker and every tab stay in sync through localStorage.
+
+### Removed
+- The left-sidebar entry and its `main` panel registration.
 ## [1.0.6] - 2026-12-17
 
 ### Fixed

@@ -2,8 +2,11 @@
 /**
  * Client half of the SSH terminal.
  *
- * Registers a left-sidebar panel with a connection list, a connection form
- * (password or private key), and one xterm.js terminal per open session. The
+ * Registers a right-sidebar tab type, the same way DSH's own terminal does:
+ * "More" in the right sidebar offers SSH terminal, each tab is one SSH
+ * session (the type is `multiple`, so several can be open at once), and a
+ * tab that was opened without a connection first shows a picker. Connection
+ * profiles (password or private key) are managed from that picker. The
  * terminal is shared with the agent: keystrokes go straight to the Host and
  * into the same PTY the agent writes to, and a pending agent command appears
  * as a card above the terminal for the user to approve or reject.
@@ -16,13 +19,19 @@ window.__ModuleLoader__.load({
     const h = React.createElement
 
     const API_PATH = '/dsh-plugin-ssh/api'
-    const PANEL_ID = 'dsh-ssh'
+    const TAB_ID = '@xiangyaoan/dsh-ssh'
+    const TAB_KIND = 'dsh-ssh'
     const STORAGE_KEY = 'dsh-ssh.v1'
-    const SESSIONS_KEY = 'dsh-ssh.sessions.v1'
+    /** Right-sidebar tab contentId -> the SSH session it owns. */
+    const tabSessions = new Map()
 
     const ZH = typeof navigator !== 'undefined' && String(navigator.language || '').toLowerCase().startsWith('zh')
     const T = ZH ? {
       panel: 'SSH 终端',
+      pickTitle: '选择要连接的主机',
+      guideHint: '打开一个 SSH 会话；你和 AI 共享同一个终端。',
+      switchHost: '换主机',
+      connectionMissing: '这个连接已被删除',
       connections: '连接列表',
       newConnection: '新增连接',
       edit: '编辑', delete: '删除', connect: '连接', back: '连接列表',
@@ -49,6 +58,10 @@ window.__ModuleLoader__.load({
       sessionTitle: '终端',
     } : {
       panel: 'SSH terminal',
+      pickTitle: 'Choose a host to connect to',
+      guideHint: 'Open an SSH session that you and the agent share.',
+      switchHost: 'Switch host',
+      connectionMissing: 'This connection was removed',
       connections: 'Connections',
       newConnection: 'New connection',
       edit: 'Edit', delete: 'Delete', connect: 'Connect', back: 'Connections',
@@ -361,23 +374,13 @@ window.__ModuleLoader__.load({
     }
 
     /* ---------- the whole left-sidebar panel ---------- */
-    function SshPanel() {
+    /**
+     * Saved connection profiles and the add/edit form, shared by every tab.
+     * Each hook instance keeps its own copy; localStorage is the sync point,
+     * so a connection added in one tab shows up in the next picker render.
+     */
+    function useConnections() {
       const [saved, setSaved] = useState(readStored)
-      const [view, setView] = useState('list') // list | form | terminal
-      const [draft, setDraft] = useState(null)
-      const [busy, setBusy] = useState(false)
-      const [testResult, setTestResult] = useState(null)
-      // Sessions live on the Host; this list is only what it last reported.
-      const [sessions, setSessions] = useState([]) // [{ id, connectionId, name, ready, closed }]
-      const [active, setActive] = useState('')
-      const [pending, setPending] = useState([])
-      const [error, setError] = useState('')
-      // True while the connection form is open, so the auto-jump below never
-      // pulls the user out of a form they are filling in.
-      const formOpenRef = useRef(false)
-      // True once the user deliberately goes back to the connection list while
-      // sessions are still open; the auto-jump stays off until they leave.
-      const stayOnListRef = useRef(false)
       const savedRef = useRef(saved)
       savedRef.current = saved
       window.__dshSshCatalog = sharedCatalog(saved.connections)
@@ -390,103 +393,111 @@ window.__ModuleLoader__.load({
           const persisted = { ...saved, connections: saved.connections.map((p) => ({ ...p, password: '', passphrase: '' })) }
           window.localStorage.setItem(STORAGE_KEY, JSON.stringify(persisted))
         } catch { /* a full or blocked storage must not break the page */ }
+        // Another tab may have saved a profile meanwhile.
+        const onStorage = (event) => { if (event.key === STORAGE_KEY) setSaved(readStored()) }
+        window.addEventListener('storage', onStorage)
+        return () => window.removeEventListener('storage', onStorage)
       }, [saved])
 
       useEffect(() => {
         void callHost({ action: 'catalog', catalog: sharedCatalog(savedRef.current.connections) }).catch(() => {})
       }, [saved])
 
-      // Poll open sessions and pending agent commands from the moment the panel
-      // mounts, whatever view it is in. The Host is the source of truth, so a
-      // page that was unmounted and remounted (the user left and came back)
-      // finds its sessions again instead of asking for a new connection.
-      useEffect(() => {
-        let alive = true
-        let timer = null
-        const tick = async () => {
-          try {
-            const catalog = sharedCatalog(savedRef.current.connections)
-            const [s, g] = await Promise.all([
-              callHost({ action: 'sessions', catalog }),
-              callHost({ action: 'gateList', catalog }),
-            ])
-            if (!alive) return
-            const live = s.sessions || []
-            setSessions(live)
-            setPending(g.pending || [])
-          } catch { /* the Host may be reconfiguring */ }
-          finally { if (alive) timer = setTimeout(tick, 600) }
-        }
-        tick()
-        return () => { alive = false; if (timer) clearTimeout(timer) }
-      }, [])
+      return { saved, setSaved, savedRef }
+    }
 
-      // The first report that shows a live session lands straight in the
-      // terminal view; a later report that drops the active one moves to the
-      // next live session, or back to the list when none remain.
-      useEffect(() => {
-        if (sessions.length === 0) {
-          if (view === 'terminal') { setActive(''); setView('list') }
-          return
-        }
-        if (view === 'list' && !formOpenRef.current && !stayOnListRef.current) setView('terminal')
-        if (!sessions.some((s) => s.id === active)) setActive(sessions[0].id)
-      }, [sessions])
-
-      /** Close the form and return to the list; the auto-jump may resume. */
-      const leaveForm = () => { formOpenRef.current = false; setView('list') }
-      /** Back to the list on purpose; stay there while sessions are open. */
-      const goList = () => { stayOnListRef.current = true; setActive(''); setView('list') }
-
-      const openForm = (profile) => {
-        formOpenRef.current = true
-        setDraft(profile ? { ...profile } : normalizeProfile({ share: true }))
-        setTestResult(null)
-        setError('')
-        setView('form')
+    function buildConnection(profile) {
+      const host = String(profile.host ?? '').trim()
+      const port = Number(String(profile.port ?? '').trim())
+      const username = String(profile.username ?? '').trim()
+      if (host === '' || username === '' || !Number.isInteger(port) || port < 1 || port > 65535) return { error: T.formMissing }
+      if (profile.auth === 'key' && String(profile.privateKeyPath ?? '').trim() === '') return { error: T.formMissingKey }
+      const connection = {
+        id: typeof profile.id === 'string' ? profile.id : '',
+        host, port, username,
+        auth: profile.auth,
+        password: String(profile.password ?? ''),
+        privateKeyPath: String(profile.privateKeyPath ?? '').trim(),
+        passphrase: String(profile.passphrase ?? ''),
       }
+      return { connection }
+    }
 
+    /** The add/edit form. Calls back with the saved profile, or nothing on cancel. */
+    function ConnectionForm({ initial, connections, onDone }) {
+      const [draft, setDraft] = useState(initial ? { ...initial } : normalizeProfile({ share: true }))
+      const [busy, setBusy] = useState(false)
+      const [testResult, setTestResult] = useState(null)
+      const [error, setError] = useState('')
       const changeDraft = (key, value) => setDraft((current) => ({ ...current, [key]: value }))
-
-      const buildConnection = (profile) => {
-        const host = String(profile.host ?? '').trim()
-        const port = Number(String(profile.port ?? '').trim())
-        const username = String(profile.username ?? '').trim()
-        if (host === '' || username === '' || !Number.isInteger(port) || port < 1 || port > 65535) return { error: T.formMissing }
-        if (profile.auth === 'key' && String(profile.privateKeyPath ?? '').trim() === '') return { error: T.formMissingKey }
-        const connection = {
-          id: typeof profile.id === 'string' ? profile.id : '',
-          host, port, username,
-          auth: profile.auth,
-          password: String(profile.password ?? ''),
-          privateKeyPath: String(profile.privateKeyPath ?? '').trim(),
-          passphrase: String(profile.passphrase ?? ''),
-        }
-        return { connection }
-      }
+      const catalog = () => sharedCatalog(connections)
 
       const onTest = async () => {
         const built = buildConnection(draft)
         if (built.error) { setTestResult({ ok: false, text: built.error }); return }
         setBusy(true)
         try {
-          const r = await callHost({ action: 'connect', connection: built.connection, catalog: sharedCatalog(savedRef.current.connections) })
-          if (r.session) await callHost({ action: 'close', sessionId: r.session.id, catalog: sharedCatalog(savedRef.current.connections) })
+          const r = await callHost({ action: 'connect', connection: built.connection, catalog: catalog() })
+          if (r.session) await callHost({ action: 'close', sessionId: r.session.id, catalog: catalog() })
           setTestResult({ ok: true, text: T.testOk })
         } catch (error) {
-          setTestResult({ ok: false, text: `${T.testFail}：${String(error && error.message || error)}` })
+          setTestResult({ ok: false, text: T.testFail + ': ' + String(error && error.message || error) })
         } finally { setBusy(false) }
       }
 
-      const onSave = async () => {
+      const onSave = () => {
         const built = buildConnection(draft)
         if (built.error) { setError(built.error); return }
-        const profile = normalizeProfile({ ...draft, ...built.connection, share: draft.share !== false })
-        setSaved((current) => {
-          const others = current.connections.filter((p) => p.id !== profile.id)
-          return { connections: [...others, profile], lastId: profile.id }
-        })
-        leaveForm()
+        onDone(normalizeProfile({ ...draft, ...built.connection, share: draft.share !== false }))
+      }
+
+      return h('div', { className: 'ssh-root' },
+        h('style', null, STYLES),
+        h('div', { className: 'ssh-head' },
+          h('h2', null, draft.id && connections.some((p) => p.id === draft.id) ? T.edit : T.newConnection),
+          h('div', { className: 'ssh-spacer' }),
+          h('button', { type: 'button', className: 'ssh-btn', onClick: () => onDone(null) }, T.cancel)),
+        h('div', { className: 'ssh-form' },
+          field(T.name, h('input', { className: 'ssh-input', value: draft.name, onChange: (e) => changeDraft('name', e.target.value) })),
+          h('div', { className: 'ssh-grid' },
+            field(T.host, h('input', { className: 'ssh-input', value: draft.host, onChange: (e) => changeDraft('host', e.target.value) })),
+            field(T.port, h('input', { className: 'ssh-input', value: draft.port, inputMode: 'numeric', onChange: (e) => changeDraft('port', e.target.value) }))),
+          field(T.username, h('input', { className: 'ssh-input', value: draft.username, onChange: (e) => changeDraft('username', e.target.value), autoComplete: 'off' })),
+          field(T.auth, h('select', { className: 'ssh-input', value: draft.auth, onChange: (e) => changeDraft('auth', e.target.value) },
+            h('option', { value: 'password' }, T.authPassword),
+            h('option', { value: 'key' }, T.authKey))),
+          draft.auth === 'key'
+            ? h('div', null,
+                field(T.privateKeyPath, h('input', { className: 'ssh-input', value: draft.privateKeyPath, onChange: (e) => changeDraft('privateKeyPath', e.target.value), placeholder: '~/.ssh/id_ed25519', autoComplete: 'off' })),
+                field(T.passphrase, h('input', { className: 'ssh-input', type: 'password', value: draft.passphrase, onChange: (e) => changeDraft('passphrase', e.target.value), autoComplete: 'off' })))
+            : field(T.password, h('input', { className: 'ssh-input', type: 'password', value: draft.password, onChange: (e) => changeDraft('password', e.target.value), autoComplete: 'off' })),
+          h('label', { className: 'ssh-check' },
+            h('input', { type: 'checkbox', checked: draft.share !== false, onChange: (e) => changeDraft('share', e.target.checked) }),
+            h('span', null, T.share)),
+          h('p', { className: 'ssh-note' }, T.shareNote),
+          h('p', { className: 'ssh-note' }, T.secretsNote),
+          testResult ? h('p', { className: 'ssh-note ' + (testResult.ok ? 'ssh-ok' : 'ssh-bad') }, testResult.text) : null,
+          error ? h('p', { className: 'ssh-note ssh-bad' }, error) : null,
+          h('div', { className: 'ssh-actions' },
+            h('button', { type: 'button', className: 'ssh-btn', disabled: busy, onClick: onTest }, busy ? T.testing : T.test),
+            h('button', { type: 'button', className: 'ssh-btn ssh-btn-primary', onClick: onSave }, T.save))))
+    }
+
+    /** Pick a saved connection to open in this tab; add, edit or delete profiles. */
+    function ConnectionPicker({ onPick }) {
+      const { saved, setSaved } = useConnections()
+      const [form, setForm] = useState(null) // null | 'new' | profile
+      const [busy, setBusy] = useState(false)
+      const [error, setError] = useState('')
+
+      const upsert = (profile) => {
+        if (profile !== null) {
+          setSaved((current) => ({
+            connections: [...current.connections.filter((p) => p.id !== profile.id), profile],
+            lastId: profile.id,
+          }))
+        }
+        setForm(null)
       }
 
       const onDelete = (profile) => {
@@ -494,134 +505,160 @@ window.__ModuleLoader__.load({
         setSaved((current) => ({ connections: current.connections.filter((p) => p.id !== profile.id), lastId: '' }))
       }
 
-      const onConnect = async (profile) => {
+      if (form !== null) {
+        return h(ConnectionForm, { initial: form === 'new' ? null : form, connections: saved.connections, onDone: upsert })
+      }
+
+      return h('div', { className: 'ssh-root' },
+        h('style', null, STYLES),
+        h('div', { className: 'ssh-head' },
+          h('h2', null, T.pickTitle),
+          h('div', { className: 'ssh-spacer' }),
+          h('button', { type: 'button', className: 'ssh-btn ssh-btn-primary', onClick: () => setForm('new') }, T.newConnection)),
+        error ? h('p', { className: 'ssh-note ssh-bad', style: { padding: '0 16px' } }, error) : null,
+        saved.connections.length === 0
+          ? h('div', { className: 'ssh-empty' }, h('h3', null, T.empty), h('p', { className: 'ssh-note' }, T.emptyHint))
+          : h('div', { className: 'ssh-list' },
+              saved.connections.map((profile) =>
+                h('div', { key: profile.id, className: 'ssh-row', onClick: () => { if (!busy) onPick(profile) } },
+                  h('div', { className: 'ssh-row-main' },
+                    h('div', { className: 'ssh-row-name' }, profile.name || profile.username + '@' + profile.host),
+                    h('div', { className: 'ssh-row-sub' }, profile.username + '@' + profile.host + ':' + profile.port + ' · ' + (profile.auth === 'key' ? T.authKey : T.authPassword))),
+                  profile.share !== false ? h('span', { className: 'ssh-tag ssh-tag-ai' }, 'AI') : null,
+                  h('button', { type: 'button', className: 'ssh-btn', disabled: busy, onClick: (e) => { e.stopPropagation(); onPick(profile) } }, T.connect),
+                  h('button', { type: 'button', className: 'ssh-btn', onClick: (e) => { e.stopPropagation(); setForm(profile) } }, T.edit),
+                  h('button', { type: 'button', className: 'ssh-btn ssh-btn-danger', onClick: (e) => { e.stopPropagation(); onDelete(profile) } }, T.delete)))))
+    }
+
+    /**
+     * One right-sidebar tab. Opened with params.connectionId it is that host's
+     * terminal; opened without one it shows the picker and connects in place
+     * once a host is chosen. Each tab owns exactly one Host session and closes
+     * it when the tab goes away.
+     */
+    function SshTab(props) {
+      const { saved, savedRef } = useConnections()
+      const params = (props && props.params) || {}
+      const [connectionId, setConnectionId] = useState(typeof params.connectionId === 'string' ? params.connectionId : '')
+      const [session, setSession] = useState(null)
+      const [pending, setPending] = useState([])
+      const [error, setError] = useState('')
+      const [busy, setBusy] = useState(false)
+      const sessionRef = useRef(session)
+      sessionRef.current = session
+      // The close handler runs for the tab as a whole (keepMounted means this
+      // body may stay mounted across hides); map the tab to its SSH session so
+      // closing the tab closes the session even if the body never unmounts.
+      const contentId = props && props.tab && props.tab.contentId
+      useEffect(() => {
+        if (!contentId) return undefined
+        if (session) tabSessions.set(contentId, session.id)
+        return () => { tabSessions.delete(contentId) }
+      }, [contentId, session])
+
+      // One connect per tab. Reconnect (a dropped session) re-opens the same host.
+      const connect = useCallback(async (id) => {
+        const profile = savedRef.current.connections.find((p) => p.id === id)
+        if (!profile) { setError(T.connectionMissing); return }
         const built = buildConnection(profile)
         if (built.error) { setError(built.error); return }
         setBusy(true); setError('')
         try {
           const r = await callHost({ action: 'connect', connection: built.connection, catalog: sharedCatalog(savedRef.current.connections) })
-          // The poll fills the list; here only pick this session and make sure
-          // a deliberate "back to list" does not keep us out of the terminal.
-          stayOnListRef.current = false
-          setActive(r.session.id)
-          setView('terminal')
+          setSession(r.session)
         } catch (error) {
           setError(String(error && error.message || error))
         } finally { setBusy(false) }
-      }
+      }, [])
 
-      const onCloseSession = async (sessionId) => {
-        await callHost({ action: 'close', sessionId, catalog: sharedCatalog(savedRef.current.connections) }).catch(() => {})
-        // The next poll reports the shorter list; drop it locally at once so
-        // the tab disappears without waiting.
-        setSessions((current) => current.filter((s) => s.id !== sessionId))
-      }
+      useEffect(() => { if (connectionId !== '' && sessionRef.current === null) void connect(connectionId) }, [connectionId, connect])
+
+      // Pending agent commands for this tab's session.
+      useEffect(() => {
+        let alive = true
+        let timer = null
+        const tick = async () => {
+          try {
+            const g = await callHost({ action: 'gateList', catalog: sharedCatalog(savedRef.current.connections) })
+            if (!alive) return
+            setPending((g.pending || []).filter((item) => item.sessionId === (sessionRef.current && sessionRef.current.id)))
+          } catch { /* the Host may be reconfiguring */ }
+          finally { if (alive) timer = setTimeout(tick, 600) }
+        }
+        tick()
+        return () => { alive = false; if (timer) clearTimeout(timer) }
+      }, [])
 
       const onDecide = async (id, approved) => {
         await callHost({ action: 'gateDecide', id, approved, catalog: sharedCatalog(savedRef.current.connections) }).catch(() => {})
         setPending((current) => current.filter((p) => p.id !== id))
       }
 
-      const activeSession = sessions.find((s) => s.id === active)
-
-      /** A tab reads its connection name; sessions sharing one are numbered. */
-      const tabLabel = (s) => {
-        const name = typeof s.name === 'string' && s.name !== '' ? s.name : s.connectionId
-        const twins = sessions.filter((x) => x.name === s.name)
-        return twins.length > 1 ? `${name} #${sessions.indexOf(s) + 1}` : name
+      if (session === null && connectionId === '') {
+        return h(ConnectionPicker, { onPick: (profile) => { setConnectionId(profile.id); void connect(profile.id) } })
       }
 
-      if (view === 'terminal' && activeSession) {
-        return h('div', { className: 'ssh-root' },
-          h('style', null, STYLES),
-          h('div', { className: 'ssh-head' },
-            h('h2', null, `${T.panel}`),
-            h('div', { className: 'ssh-spacer' }),
-            h('button', { type: 'button', className: 'ssh-btn', onClick: goList }, T.back)),
-          h('div', { className: 'ssh-tabs' },
-            sessions.map((s) =>
-              h('button', { key: s.id, type: 'button', className: 'ssh-tab' + (s.id === active ? ' ssh-tab-active' : ''), onClick: () => setActive(s.id) },
-                h('span', { className: 'ssh-tab-name' }, tabLabel(s)),
-                h('span', { className: 'ssh-tab-close', title: T.close, onClick: (e) => { e.stopPropagation(); onCloseSession(s.id) } }, '×'))),
-            sessions.length > 1
-              ? h('button', { type: 'button', className: 'ssh-btn ssh-btn-sm', onClick: () => { for (const s of sessions) onCloseSession(s.id) } }, T.closeAll)
-              : null),
-          h('div', { className: 'ssh-term-wrap' },
-            h(Terminal, { key: activeSession.id, sessionId: activeSession.id, connectionId: activeSession.connectionId, onError: setError }),
-            h(GateCard, { pending, onDecide })),
-          error ? h('p', { className: 'ssh-note ssh-bad', style: { padding: '0 16px 10px' } }, error) : null)
-      }
-
-      if (view === 'form' && draft) {
-        return h('div', { className: 'ssh-root' },
-          h('style', null, STYLES),
-          h('div', { className: 'ssh-head' },
-            h('h2', null, draft.id && saved.connections.some((p) => p.id === draft.id) ? T.edit : T.newConnection),
-            h('div', { className: 'ssh-spacer' }),
-            h('button', { type: 'button', className: 'ssh-btn', onClick: leaveForm }, T.cancel)),
-          h('div', { className: 'ssh-form' },
-            field(T.name, h('input', { className: 'ssh-input', value: draft.name, onChange: (e) => changeDraft('name', e.target.value) })),
-            h('div', { className: 'ssh-grid' },
-              field(T.host, h('input', { className: 'ssh-input', value: draft.host, onChange: (e) => changeDraft('host', e.target.value) })),
-              field(T.port, h('input', { className: 'ssh-input', value: draft.port, inputMode: 'numeric', onChange: (e) => changeDraft('port', e.target.value) }))),
-            field(T.username, h('input', { className: 'ssh-input', value: draft.username, onChange: (e) => changeDraft('username', e.target.value), autoComplete: 'off' })),
-            field(T.auth, h('select', { className: 'ssh-input', value: draft.auth, onChange: (e) => changeDraft('auth', e.target.value) },
-              h('option', { value: 'password' }, T.authPassword),
-              h('option', { value: 'key' }, T.authKey))),
-            draft.auth === 'key'
-              ? h('div', null,
-                  field(T.privateKeyPath, h('input', { className: 'ssh-input', value: draft.privateKeyPath, onChange: (e) => changeDraft('privateKeyPath', e.target.value), placeholder: '~/.ssh/id_ed25519', autoComplete: 'off' })),
-                  field(T.passphrase, h('input', { className: 'ssh-input', type: 'password', value: draft.passphrase, onChange: (e) => changeDraft('passphrase', e.target.value), autoComplete: 'off' })))
-              : field(T.password, h('input', { className: 'ssh-input', type: 'password', value: draft.password, onChange: (e) => changeDraft('password', e.target.value), autoComplete: 'off' })),
-            h('label', { className: 'ssh-check' },
-              h('input', { type: 'checkbox', checked: draft.share !== false, onChange: (e) => changeDraft('share', e.target.checked) }),
-              h('span', null, T.share)),
-            h('p', { className: 'ssh-note' }, T.shareNote),
-            h('p', { className: 'ssh-note' }, T.secretsNote),
-            testResult ? h('p', { className: 'ssh-note ' + (testResult.ok ? 'ssh-ok' : 'ssh-bad') }, testResult.text) : null,
-            error ? h('p', { className: 'ssh-note ssh-bad' }, error) : null,
-            h('div', { className: 'ssh-actions' },
-              h('button', { type: 'button', className: 'ssh-btn', disabled: busy, onClick: onTest }, busy ? T.testing : T.test),
-              h('button', { type: 'button', className: 'ssh-btn ssh-btn-primary', onClick: onSave }, T.save))))
-      }
-
+      const profile = saved.connections.find((p) => p.id === connectionId)
       return h('div', { className: 'ssh-root' },
         h('style', null, STYLES),
         h('div', { className: 'ssh-head' },
-          h('h2', null, T.panel),
+          h('h2', null, profile ? profile.name || profile.username + '@' + profile.host : T.panel),
           h('div', { className: 'ssh-spacer' }),
-          h('button', { type: 'button', className: 'ssh-btn ssh-btn-primary', onClick: () => openForm(null) }, T.newConnection)),
+          session && session.closed
+            ? h('button', { type: 'button', className: 'ssh-btn ssh-btn-primary', disabled: busy, onClick: () => { setSession(null); void connect(connectionId) } }, T.reconnect)
+            : null,
+          h('button', { type: 'button', className: 'ssh-btn', onClick: () => { setSession(null); setConnectionId('') } }, T.switchHost)),
         error ? h('p', { className: 'ssh-note ssh-bad', style: { padding: '0 16px' } }, error) : null,
-        saved.connections.length === 0
-          ? h('div', { className: 'ssh-empty' }, h('h3', null, T.empty), h('p', { className: 'ssh-note' }, T.emptyHint))
-          : h('div', { className: 'ssh-list' },
-              saved.connections.map((profile) =>
-                h('div', { key: profile.id, className: 'ssh-row', onClick: () => onConnect(profile) },
-                  h('div', { className: 'ssh-row-main' },
-                    h('div', { className: 'ssh-row-name' }, profile.name || `${profile.username}@${profile.host}`),
-                    h('div', { className: 'ssh-row-sub' }, `${profile.username}@${profile.host}:${profile.port} · ${profile.auth === 'key' ? T.authKey : T.authPassword}`)),
-                  profile.share === true ? h('span', { className: 'ssh-tag ssh-tag-ai' }, 'AI') : null,
-                  h('button', { type: 'button', className: 'ssh-btn', disabled: busy, onClick: (e) => { e.stopPropagation(); onConnect(profile) } }, T.connect),
-                  h('button', { type: 'button', className: 'ssh-btn', onClick: (e) => { e.stopPropagation(); openForm(profile) } }, T.edit),
-                  h('button', { type: 'button', className: 'ssh-btn ssh-btn-danger', onClick: (e) => { e.stopPropagation(); onDelete(profile) } }, T.delete)))))
+        h('div', { className: 'ssh-term-wrap' },
+          session
+            ? h(Terminal, { key: session.id, sessionId: session.id, connectionId, onError: setError })
+            : h('div', { className: 'ssh-empty' }, h('p', { className: 'ssh-note' }, busy ? T.connecting : '')),
+          h(GateCard, { pending, onDecide })))
     }
 
     function field(label, control) {
       return h('div', { className: 'ssh-field' }, h('label', null, label), control)
     }
 
+    /** The tab chip: the host name, or the picker while no host is chosen. */
+    function SshTitle(props) {
+      const params = (props && props.params) || {}
+      const { saved } = useConnections()
+      const profile = saved.connections.find((p) => p.id === params.connectionId)
+      if (profile) return profile.name || profile.username + '@' + profile.host
+      return T.panel
+    }
+
+    /** Terminal window glyph for the More menu's guide row. */
+    function SshIcon({ size }) {
+      return h('svg', { width: size || 36, height: size || 36, viewBox: '0 0 36 36', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
+        h('rect', { x: 5, y: 7.5, width: 26, height: 21, rx: 3.5 }),
+        h('path', { d: 'M10.5 14.5L14.5 18L10.5 21.5' }),
+        h('path', { d: 'M17 22H25' }))
+    }
+
     return {
-      inject: ['slots', 'locale'],
+      inject: ['slots', 'sidebarRight', 'sidebarRightTabs'],
       apply(ctx) {
-        ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
-          name: 'sidebar.panellist', id: PANEL_ID, order: 32, label: () => T.panel,
-        }, () => h('svg', { width: 16, height: 16, viewBox: '0 0 36 36', fill: 'none', stroke: 'currentColor', strokeWidth: 2.4, strokeLinecap: 'round', strokeLinejoin: 'round' },
-          h('rect', { x: 5, y: 7.5, width: 26, height: 21, rx: 3.5 }),
-          h('path', { d: 'M10.5 14.5L14.5 18L10.5 21.5' }),
-          h('path', { d: 'M17 22H25' }))))
-        ctx.slots.inject('main', () => ctx.slots.register({
-          name: 'main', key: PANEL_ID,
-        }, SshPanel))
+        // The tab type, registered like DSH's own terminal: multiple lets the
+        // user keep several SSH sessions open at once, and the guide row puts
+        // "SSH terminal" in the right sidebar's More menu.
+        ctx.effect(() => ctx.sidebarRightTabs.register({
+          id: TAB_ID, kind: TAB_KIND, multiple: true, title: () => T.panel, keepMounted: true,
+          guide: [{ id: 'open', order: 30, title: () => T.panel, description: () => T.guideHint, icon: SshIcon }],
+        }), 'dsh-ssh.type')
+        ctx.effect(() => ctx.sidebarRight.registerCloseHandler(TAB_KIND, (_sessionId, tab) => {
+          const sshSessionId = tab && tabSessions.get(tab.contentId)
+          if (sshSessionId) void callHost({ action: 'close', sessionId: sshSessionId, catalog: window.__dshSshCatalog || [] }).catch(() => {})
+        }), 'dsh-ssh.close')
+        ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register(
+          { name: 'sidebar.right.pane.tab', key: TAB_ID },
+          SshTab,
+        )), 'dsh-ssh.body')
+        ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register(
+          { name: 'sidebar.right.pane.tab.title', key: TAB_ID },
+          SshTitle,
+        )), 'dsh-ssh.title')
       },
     }
   },
