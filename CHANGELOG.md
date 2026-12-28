@@ -6,6 +6,12 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-28
+
+### Changed
+- `engines.dsh` widened from `^0.3.0-rc.3` to `^0.4.0-rc.1`. DSH 0.4.0-rc.1
+  refused the previous range with `incompatible-version` and skipped the bundle
+  after the upgrade. No API the plugin uses changed between the two releases.
 ## [1.1.0] - 2026-12-18
 
 ### Changed
